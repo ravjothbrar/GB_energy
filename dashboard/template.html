@@ -90,6 +90,7 @@ dialog::backdrop{background:rgba(3,6,10,.8)}
     <span id="wins" class="bar" style="margin:0"></span><button id="spike">Next spike day</button></div>
    <details><summary>Show these days as a table</summary><div class="scroll" id="tbl"></div></details></div>
   <div class="panel"><h2>Highest price each day <span>click a day to jump</span></h2><svg id="days" height="110" role="img" aria-label="Highest price on each day, with spike days marked"></svg></div>
+  <div class="panel" id="why" hidden></div>
  </div>
  <div class="col">
   <div class="panel"><h2>Joint against separate <span id="vt"></span></h2><p class="big" id="verdict"></p><svg id="forest" height="212" role="img" aria-label="Difference in error with 95 percent intervals"></svg><p class="note" id="vnote"></p></div>
@@ -192,7 +193,12 @@ $('dates').textContent=`${date(T0)} – ${date(T0+(DAYS-1)*864e5,{day:'numeric',
 $('sources').innerHTML=D.sources.map(s=>row(s.name,s.status,s.ok?'':'amber')).join('');
 $('setup').innerHTML=D.setup.map(s=>row(...s)).join('');
 const a=D2('price','all'),b=D2('price','price spikes'),say=(x,w)=>{const c=call(x),v='£'+Math.abs(x.diff).toFixed(2)+'/MWh';return c=='no clear difference'?`${w}, there was no clear difference between the joint and separate nets`:`${w}, the joint net was ${c=='joint better'?'better':'worse'} than the separate nets by ${v}`};
-$('lead').textContent=`I trained the same small neural net two ways on Great Britain’s power market: once per target, and once on price, demand and wind together. ${say(a,'On price')}. ${say(b,'In price spikes')}.${final?'':' These are rehearsal numbers from the tuning period. The final test is still locked.'}`;
+const G=D.diagnosis;let why='';
+if(G){const mo=Object.keys(G.mae_by_month.joint),nm=m=>date(Date.parse(m+'-15'),{month:'short'}),P=G.monthly_mean_price,last=mo[mo.length-1],p=v=>'£'+Math.abs(v).toFixed(0);
+ const js=R('price','price spikes','joint').mean,ys=R('price','price spikes','naive_day').mean;
+ why=` But prices rose from about ${p(P['2026-06'])} in June to ${p(P[last])} in November, and every trained model forecast too low. ${ys<js?'In spikes, simply copying yesterday’s price beat them all.':''}`;
+ $('why').hidden=false;$('why').innerHTML=`<h2>Why prices caught the models out <span>checked after the test</span></h2><div class="scroll"><table><tr><th>£/MWh</th>${mo.map(m=>`<th>${nm(m).toUpperCase()}</th>`).join('')}</tr><tr><td>Average price</td>${mo.map(m=>`<td>${P[m].toFixed(0)}</td>`).join('')}</tr>${['joint','separate','naive_day'].map(k=>`<tr><td><i style="background:${M[k][1]}"></i>${M[k][0]} error</td>${mo.map(m=>`<td>${G.mae_by_month[k][m].toFixed(1)}</td>`).join('')}</tr>`).join('')}</table></div><p class="note">On average the joint net was ${p(G.bias.joint)} too low and the separate nets ${p(G.bias.separate)} too low. In the top 5% of test prices (above ${p(G.extreme.line)}), the joint net’s error was ${p(G.extreme.mae.joint)} against ${p(G.extreme.mae.separate)}: ${G.extreme.joint_minus_separate[2]<0?'joint better':'no clear difference'}. Copying yesterday: ${p(G.extreme.mae.naive_day)}.</p>`}
+$('lead').textContent=`I trained the same small neural net two ways on Great Britain’s power market: once per target, and once on price, demand and wind together. ${say(a,'On price')}. ${say(b,'In price spikes')}.${final?why:' These are rehearsal numbers from the tuning period. The final test is still locked.'}`;
 $('method').innerHTML=D.method.map(t=>`<p>${t}</p>`).join('');$('limits').innerHTML=D.limits.map(([h,t])=>`<details><summary>${h}</summary><p>${t}</p></details>`).join('');$('credit').textContent=D.credit;
 const card=(h,...l)=>`<div class="panel"><h3>${h}</h3>${['Meaning','Why it matters','Not proof of','Example'].map((k,i)=>`<p><b>${k}:</b> ${l[i]}</p>`).join('')}</div>`,j=R('price','all','joint');
 $('cards').innerHTML=card('Average error (MAE)','The average gap between forecast and actual, ignoring direction.','It is in real units, so it is easy to judge.','Being right when it matters most. Big misses can hide in an average.',`Joint net, price: ${fmt(j.mean,'price')} per MWh.`)

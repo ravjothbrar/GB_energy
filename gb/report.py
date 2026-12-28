@@ -44,7 +44,9 @@ def dashboard():
     scores = json.loads((RESULTS / f"{st}_scores.json").read_text())
     spike_days = price[price > scores["threshold"]].index.floor("D").nunique()
     fit = "training + tuning" if st == "test" else "training"
+    diag = json.loads((RESULTS / "test_diagnosis.json").read_text()) if st == "test" else None
     d = {
+        "diagnosis": diag,
         "stage": st, "start": f"{period[0]}T00:00Z", "n": len(pred), "values": values,
         "scores": scores,
         "sources": [
@@ -68,8 +70,9 @@ def dashboard():
             f"Joint and separate versions get the same inputs, settings search and seeds. XGBoost repeats the comparison with a different kind of model. All were fitted on the {fit} period.",
         ],
         "limits": [
-            ["Few independent spikes", "Spikes cluster on certain days, so there is much less evidence than the number of half-hours suggests. The ranges resample whole days, and the random seeds, to allow for this."],
+            ["Fewer independent examples than it seems", "Neighbouring half-hours and days are alike, so there is much less evidence than the number of half-hours suggests. The ranges resample whole days, and the random seeds, to allow for this."],
             ["Most “spikes” are ordinary high prices", f"The spike line is fixed from the training period, and prices have drifted up since. It was crossed on {spike_days} of {len(pred) // 48} days here, so this is mostly a test of high prices, not rare extremes."],
+            ["The test does not show why joint did better on price", "The joint and separate nets ended up with different settings from the same search. The gain could come from shared learning, from those settings, or from the joint net simply being less wrong about the price rise."],
             ["No December to February in the final test", "The final test runs from July to November 2026. A winter test could give a different answer."],
             ["The official forecasts do a lot of the work", "All models are given the grid operator’s own demand and wind forecasts, which leaves less for a joint model to discover."],
             ["Equal search is not identical freedom", "Separate nets choose their best settings per target. The joint net must choose one setting for all three, and is one network where the separate approach has three."],

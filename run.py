@@ -7,7 +7,7 @@ python run.py --final    also score the untouched test period (happens once)
 import subprocess
 import sys
 
-from gb import config, dataset, download, experiment, report
+from gb import config, dataset, diagnose, download, experiment, report
 
 
 def main():
@@ -25,6 +25,7 @@ def main():
     experiment.evaluate("tune")
     if "--final" in sys.argv:
         experiment.evaluate("test")
+        diagnose.main()
     report.main()
 
 

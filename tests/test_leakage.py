@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from gb import config, dataset, models, splits
-from gb.experiment import score
+from gb.experiment import bootstrap, score
 
 T0, HALF = pd.Timestamp("2025-03-10", tz="UTC"), pd.Timedelta(minutes=30)
 
@@ -51,6 +51,11 @@ def test_scaling_uses_fitted_rows_only():
     assert m.x_mean["x_a"] == 49.5 and m.y_mean["price"] == 49.5
 
 
+def test_faulty_wind_is_removed_not_filled():
+    out = dataset.drop_faulty_wind(pd.Series([9.0, 9, 0, 9, 9]))
+    assert out.isna().tolist() == [False, True, True, True, False]
+
+
 def test_naive_uses_yesterdays_value():
     X = pd.DataFrame({"x_price_lag1d": [5.0], "x_price_lag7d": [7.0]})
     assert models.naive(X, "price", 1)[0] == 5 and models.naive(X, "price", 7)[0] == 7
@@ -67,6 +72,15 @@ def test_score_arithmetic():
     r = next(x for x in s["mae"] if (x["target"], x["slice"], x["model"]) == ("price", "price spikes", "joint"))
     assert r["mean"] == 4 and r["rows"] == 48
     assert s["joint_minus_separate"][0]["diff"] == pytest.approx(1)
+
+
+def test_interval_includes_seed_luck():
+    """Same average error, but seeds disagree wildly: the interval must include zero."""
+    idx = pd.date_range("2026-07-01", periods=480, freq="30min", tz="UTC")
+    joint = pd.DataFrame([[1.0, 9.0, 2.0]] * 480, idx)
+    separate = pd.DataFrame([[8.0, 2.0, 3.0]] * 480, idx)
+    lo, hi = bootstrap(joint, separate, n=500)
+    assert lo < 0 < hi
 
 
 needs_data = pytest.mark.skipif(not config.DATASET.exists(), reason="run `python run.py` first")

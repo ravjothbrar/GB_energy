@@ -26,7 +26,7 @@ def fit_lgbm(cfg, X, y, X_stop=None, y_stop=None, rounds=2000, seed=0):
     if X_stop is None:
         return m.fit(X[ok], y[ok])
     ok2 = y_stop.notna()
-    return m.fit(X[ok], y[ok], eval_set=[(X_stop[ok2], y_stop[ok2])], eval_metric="l1",
+    return m.fit(X[ok], y[ok], eval_X=X_stop[ok2], eval_y=y_stop[ok2], eval_metric="l1",
                  callbacks=[lgb.early_stopping(50, verbose=False)])
 
 
@@ -73,7 +73,7 @@ class Net:
         self.net = nn.Sequential(*parts, nn.Linear(size, len(self.targets)))
         opt = torch.optim.AdamW(self.net.parameters(), lr=c["lr"], weight_decay=c["weight_decay"])
 
-        self.best_score, self.best_epoch, best_state = np.inf, epochs, None
+        self.curve = []  # tuning score after each epoch
         for epoch in range(1, epochs + 1):
             self.net.train()
             for i in torch.randperm(len(x)).split(c["batch"]):
@@ -83,14 +83,9 @@ class Net:
                 loss.backward()
                 opt.step()
             if X_stop is not None:
-                score = self.score(X_stop, Y_stop)
-                if score < self.best_score:
-                    self.best_score, self.best_epoch = score, epoch
-                    best_state = {k: v.clone() for k, v in self.net.state_dict().items()}
-                elif epoch - self.best_epoch >= PATIENCE:
+                self.curve.append(self.score(X_stop, Y_stop))
+                if epoch - 1 - int(np.argmin(self.curve)) >= PATIENCE:
                     break
-        if best_state:
-            self.net.load_state_dict(best_state)
         return self
 
     def predict(self, X):

@@ -31,6 +31,12 @@ def series(df, col, grid):
     return df.drop_duplicates("startTime", keep="last").set_index("startTime")[col].astype(float).reindex(grid)
 
 
+def drop_faulty_wind(wind):
+    """The whole GB fleet never makes exactly 0 MW: those are meter faults. Drop them and both neighbours."""
+    bad = wind == 0
+    return wind.mask(bad | bad.shift(1, fill_value=False) | bad.shift(-1, fill_value=False))
+
+
 def load_outturns():
     """What actually happened, half-hour by half-hour. Gaps stay as NaN; nothing is filled in."""
     grid = pd.date_range(HISTORY_START, pd.Timestamp(TEST[1]) + pd.Timedelta(hours=23.5), freq="30min", tz="UTC")
@@ -41,7 +47,7 @@ def load_outturns():
     return pd.DataFrame({
         "price": series(price, "price", grid),
         "demand": series(read("demand"), "initialDemandOutturn", grid),
-        "wind": series(read("wind"), "generation", grid),
+        "wind": drop_faulty_wind(series(read("wind"), "generation", grid)),
         "solar": series(solar, "quantity", grid),
     })
 

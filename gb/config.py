@@ -16,6 +16,7 @@ TARGETS = ["price", "demand", "wind"]
 SPIKE_QUANTILE = 0.95  # taken over TRAIN prices only
 N_CONFIGS = 20         # settings tried by every tuned model
 SEEDS = [0, 1, 2, 3, 4]
+TUNE_SEEDS = [100, 101, 102]  # nets only; kept separate from the seeds that get scored
 
 # Weather points for Open-Meteo (optional source): (name, latitude, longitude)
 PLACES = [

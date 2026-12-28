@@ -62,6 +62,16 @@ def test_faulty_wind_is_removed_not_filled():
     assert out.isna().tolist() == [False, True, True, True, False]
 
 
+def test_joint_trees_keep_targets_in_order():
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame(rng.normal(size=(400, 2)), columns=["a", "b"])
+    Y = pd.DataFrame({"price": X.a * 10, "demand": X.b * 1000 + 5000, "wind": -X.a})
+    cfg = dict(max_depth=3, learning_rate=0.1, min_child_weight=1, subsample=1.0)
+    p = models.Trees(cfg, config.TARGETS, 0).fit(X, Y, rounds=100).predict(X)
+    for k, t in enumerate(config.TARGETS):
+        assert np.corrcoef(p[:, k], Y[t])[0, 1] > 0.9
+
+
 def test_naive_uses_yesterdays_value():
     X = pd.DataFrame({"x_price_lag1d": [5.0], "x_price_lag7d": [7.0]})
     assert models.naive(X, "price", 1)[0] == 5 and models.naive(X, "price", 7)[0] == 7
@@ -72,7 +82,7 @@ def test_score_arithmetic():
     d = {}
     for t in config.TARGETS:
         d[f"actual|{t}"] = np.r_[np.zeros(48), np.full(48, 100.0)]
-        for m, e in dict(naive_day=5, naive_week=6, lgbm=2, separate=3, joint=4).items():
+        for m, e in dict(naive_day=5, naive_week=6, trees_separate=2, trees_joint=1, separate=3, joint=4).items():
             d[f"{m}|{t}|0"] = d[f"actual|{t}"] + e
     s = score(pd.DataFrame(d, idx), threshold=50)
     r = next(x for x in s["mae"] if (x["target"], x["slice"], x["model"]) == ("price", "price spikes", "joint"))

@@ -7,7 +7,7 @@
 <meta name="claude:search" content="Dashboard of a small machine learning experiment on the Great Britain power market. It compares one neural net trained jointly on price, demand and wind with separate nets, LightGBM and naive baselines. Browse forecasts day by day, jump to price spikes and check error ranges. Dark terminal-style panels inside a white page.">
 <style>
 :root{--bg:#050C10;--line:rgba(100,240,200,.14);--mint:#64F0C8;--amber:#F2B84B;--red:#E5484D;
---t1:#D7E3E0;--t2:#8FA8A4;--joint:#1FB894;--separate:#4C8DF0;--lgbm:#C98A1E;--naive:#7F9A96;
+--t1:#D7E3E0;--t2:#8FA8A4;--joint:#1FB894;--separate:#4C8DF0;--ts:#C98A1E;--tj:#C05FD0;--naive:#7F9A96;
 --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 *{box-sizing:border-box}
 body{margin:0;background:#FAFAFA;color:#111;font:17px/1.55 Inter,system-ui,sans-serif}
@@ -92,7 +92,7 @@ dialog::backdrop{background:rgba(3,6,10,.8)}
   <div class="panel"><h2>Highest price each day <span>click a day to jump</span></h2><svg id="days" height="110" role="img" aria-label="Highest price on each day, with spike days marked"></svg></div>
  </div>
  <div class="col">
-  <div class="panel"><h2>Joint against separate <span id="vt"></span></h2><p class="big" id="verdict"></p><svg id="forest" height="128" role="img" aria-label="Difference in error with 95 percent intervals"></svg><p class="note" id="vnote"></p></div>
+  <div class="panel"><h2>Joint against separate <span id="vt"></span></h2><p class="big" id="verdict"></p><svg id="forest" height="212" role="img" aria-label="Difference in error with 95 percent intervals"></svg><p class="note" id="vnote"></p></div>
   <div class="panel"><h2>Average error (MAE) <span id="unit"></span></h2><div id="mae"></div></div>
   <div class="panel"><h2>Neural nets, seed by seed <span>5 seeds</span></h2><svg id="seeds" height="120" role="img" aria-label="Error for each random seed"></svg></div>
  </div>
@@ -111,7 +111,7 @@ dialog::backdrop{background:rgba(3,6,10,.8)}
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.getElementById(i);
-const M={actual:['Actual','#D7E3E0'],joint:['Joint net','var(--joint)'],separate:['Separate nets','var(--separate)'],lgbm:['LightGBM','var(--lgbm)'],naive_day:['Yesterday','var(--naive)'],naive_week:['Last week','var(--naive)']};
+const M={actual:['Actual','#D7E3E0'],joint:['Joint net','var(--joint)'],separate:['Separate nets','var(--separate)'],trees_separate:['Separate XGBoost','var(--ts)'],trees_joint:['Joint XGBoost','var(--tj)'],naive_day:['Yesterday','var(--naive)'],naive_week:['Last week','var(--naive)']};
 const U={price:'£/MWh',demand:'MW',wind:'MW'},HH=18e5,T0=Date.parse(D.start),N=D.n,DAYS=N/48;
 let target='price',win=7,day=0,on={actual:1,joint:1,separate:1};
 const cap=s=>s[0].toUpperCase()+s.slice(1);
@@ -121,7 +121,7 @@ const date=(ms,o={day:'numeric',month:'short'})=>new Date(ms).toLocaleString('en
 const el=(n,a,txt)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e};
 const tip=(e,h)=>{const t=$('tip');if(!h){t.style.display='none';return}t.innerHTML=h;t.style.display='block';const r=t.getBoundingClientRect();
  t.style.left=Math.max(4,Math.min(innerWidth-r.width-8,e.clientX+14))+'px';t.style.top=Math.max(4,Math.min(innerHeight-r.height-8,e.clientY+14))+'px'};
-const D2=(t,s)=>D.scores.joint_minus_separate.find(x=>x.target==t&&x.slice==s),R=(t,s,m)=>D.scores.mae.find(x=>x.target==t&&x.slice==s&&x.model==m);
+const D2=(t,s,f='nets')=>D.scores.joint_minus_separate.find(x=>x.target==t&&x.slice==s&&x.family==f),R=(t,s,m)=>D.scores.mae.find(x=>x.target==t&&x.slice==s&&x.model==m);
 const call=x=>x.hi<0?'joint better':x.lo>0?'joint worse':'no clear difference';
 const thr=D.scores.threshold,maxes=[...Array(DAYS)].map((_,d)=>{const v=D.values.price.actual.slice(d*48,d*48+48).filter(x=>x!=null);return v.length?Math.max(...v):null});
 function ticks(a,b,n){const s=(b-a)/n,p=10**Math.floor(Math.log10(s)),k=[1,2,5,10].find(k=>k*p>=s)*p,o=[];for(let v=Math.ceil(a/k)*k;v<=b+1e-9;v+=k)o.push(v);return o}
@@ -157,13 +157,13 @@ function days(){
  s.onpointermove=e=>{const d=at(e);tip(e,`${date(T0+d*864e5)}<br>Highest: ${fmt(maxes[d],'price')}${maxes[d]>thr?'<br>Spike day':''}`)};s.onpointerleave=()=>tip();
 }
 function forest(){
- const s=$('forest'),W=s.clientWidth,H=128;s.replaceChildren();s.setAttribute('viewBox',`0 0 ${W} ${H}`);
- const q=[['all','All half-hours'],['price spikes','During price spikes']].map(([k,l])=>[D2(target,k),l]),m=Math.max(...q.flatMap(([d])=>[Math.abs(d.lo),Math.abs(d.hi)]))*1.1,x=v=>W/2+v/m*(W/2-6);
- s.append(el('line',{x1:W/2,x2:W/2,y1:16,y2:104,stroke:'rgba(143,168,164,.5)'}),el('text',{x:0,y:122},'← joint better'),el('text',{x:W/2,y:122,'text-anchor':'middle'},'0'),el('text',{x:W,y:122,'text-anchor':'end'},'separate better →'));
+ const s=$('forest'),W=s.clientWidth,H=212;s.replaceChildren();s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ const q=[['all','nets','Nets, all half-hours'],['price spikes','nets','Nets, price spikes'],['all','trees','XGBoost, all half-hours'],['price spikes','trees','XGBoost, price spikes']].map(([k,f,l])=>[D2(target,k,f),l]),m=Math.max(...q.flatMap(([d])=>[Math.abs(d.lo),Math.abs(d.hi)]))*1.1,x=v=>W/2+v/m*(W/2-6);
+ s.append(el('line',{x1:W/2,x2:W/2,y1:16,y2:190,stroke:'rgba(143,168,164,.5)'}),el('text',{x:0,y:208},'← joint better'),el('text',{x:W/2,y:208,'text-anchor':'middle'},'0'),el('text',{x:W,y:208,'text-anchor':'end'},'separate better →'));
  q.forEach(([d,l],i)=>{const y=38+i*46;const clear=d.lo>0||d.hi<0;
   s.append(el('text',{x:0,y:y-18,style:'fill:var(--t1)'},l),el('line',{x1:x(d.lo),x2:x(d.hi),y1:y,y2:y,stroke:'var(--t1)','stroke-width':2}),el('circle',{cx:x(d.diff),cy:y,r:5,fill:clear?'var(--t1)':'var(--bg)',stroke:'var(--t1)','stroke-width':2}));
   const h=el('rect',{x:0,y:y-14,width:W,height:28,fill:'transparent'});h.onpointermove=e=>tip(e,`${l}<br>Difference: ${sgn(d.diff,target)}<br>95% range: ${sgn(d.lo,target)} to ${sgn(d.hi,target)}<br>Joint won on ${d.seeds_joint_better} of 5 seeds`);h.onpointerleave=()=>tip();s.append(h)});
- $('vt').textContent=target;$('verdict').textContent=`Overall: ${call(q[0][0])}. In spikes: ${call(q[1][0])}.`;
+ $('vt').textContent=target;$('verdict').textContent=`Nets overall: ${call(q[0][0])}. In spikes: ${call(q[1][0])}.`;
  const r=R(target,'price spikes','joint');$('vnote').textContent=`Lines show 95% ranges from resampling whole days and seeds. If a line crosses 0, the gap could be noise. Spikes: ${r.rows} half-hours on ${r.days} days.`;
 }
 function seeds(){
@@ -175,7 +175,7 @@ function seeds(){
 }
 function mae(){
  $('unit').textContent=U[target]+', lower is better';
- $('mae').innerHTML='<table><tr><th>MODEL</th><th>ALL</th><th>SPIKES</th></tr>'+['joint','separate','lgbm','naive_day','naive_week'].map(m=>`<tr><td><i style="background:${M[m][1]}"></i>${M[m][0]}</td>${['all','price spikes'].map(k=>{const r=R(target,k,m),f=v=>target=='price'?v.toFixed(2):Math.round(v).toLocaleString('en-GB');return `<td>${f(r.mean)}${r.seed_sd!=null?` <small>±${f(r.seed_sd)}</small>`:''}</td>`}).join('')}</tr>`).join('')+'</table><p class="note">± is the spread (standard deviation) across 5 random seeds.</p>';
+ $('mae').innerHTML='<table><tr><th>MODEL</th><th>ALL</th><th>SPIKES</th></tr>'+['joint','separate','trees_joint','trees_separate','naive_day','naive_week'].map(m=>`<tr><td><i style="background:${M[m][1]}"></i>${M[m][0]}</td>${['all','price spikes'].map(k=>{const r=R(target,k,m),f=v=>target=='price'?v.toFixed(2):Math.round(v).toLocaleString('en-GB');return `<td>${f(r.mean)}${r.seed_sd!=null?` <small>±${f(r.seed_sd)}</small>`:''}</td>`}).join('')}</tr>`).join('')+'</table><p class="note">± is the spread (standard deviation) across 5 random seeds.</p>';
 }
 function buttons(){
  $('tabs').replaceChildren(...['price','demand','wind'].map(t=>{const b=document.createElement('button');b.textContent=t.toUpperCase();b.setAttribute('aria-pressed',t==target);b.onclick=()=>{target=t;draw()};return b}));

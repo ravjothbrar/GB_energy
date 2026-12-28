@@ -21,8 +21,7 @@ def main():
         download.main()
         dataset.main()
     subprocess.run([sys.executable, "-m", "pytest", "-q"], check=True)
-    if not (config.RESULTS / "tuning.json").exists():
-        experiment.tune()
+    experiment.tune()
     experiment.evaluate("tune")
     if "--final" in sys.argv:
         experiment.evaluate("test")

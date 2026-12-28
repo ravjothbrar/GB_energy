@@ -8,9 +8,9 @@ import pandas as pd
 
 from .config import DATASET, N_CONFIGS, RESULTS, ROOT, SEEDS, TARGETS, TEST, TRAIN, TUNE
 
-MODELS = {"naive_day": "Yesterday", "naive_week": "Last week", "lgbm": "LightGBM",
-          "separate": "Separate nets", "joint": "Joint net"}
-COLOURS = {"naive_day": "#9A9A9A", "naive_week": "#9A9A9A", "lgbm": "#B87400",
+MODELS = {"naive_day": "Yesterday", "naive_week": "Last week", "trees_separate": "Separate XGBoost",
+          "trees_joint": "Joint XGBoost", "separate": "Separate nets", "joint": "Joint net"}
+COLOURS = {"naive_day": "#9A9A9A", "naive_week": "#9A9A9A", "trees_separate": "#B87400", "trees_joint": "#A23BB5",
            "separate": "#3B6FD6", "joint": "#0F8F73"}
 
 
@@ -65,7 +65,7 @@ def dashboard():
         "method": [
             "Each midnight (UTC), every model forecasts price, demand and wind for the next 48 half-hours.",
             "Models see only past values and " + ("weather and " if wx else "") + "grid forecasts made before midnight.",
-            f"Both kinds of net use the same design, inputs, settings search and seeds. These scores come from nets fitted on the {fit} period.",
+            f"Joint and separate versions get the same inputs, settings search and seeds. XGBoost repeats the comparison with a different kind of model. All were fitted on the {fit} period.",
         ],
         "limits": [
             ["Few independent spikes", "Spikes cluster on certain days, so there is much less evidence than the number of half-hours suggests. The ranges resample whole days, and the random seeds, to allow for this."],
@@ -90,7 +90,7 @@ def chart():
     st = stage()
     mae = pd.DataFrame(json.loads((RESULTS / f"{st}_scores.json").read_text())["mae"])
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9})
-    fig, axes = plt.subplots(2, 3, figsize=(10, 4.8), sharey=True)
+    fig, axes = plt.subplots(2, 3, figsize=(10, 5.6), sharey=True)
     for r, sl in enumerate(["all", "price spikes"]):
         for c, t in enumerate(TARGETS):
             ax, d = axes[r, c], mae[(mae.target == t) & (mae.slice == sl)].set_index("model").loc[list(MODELS)[::-1]]

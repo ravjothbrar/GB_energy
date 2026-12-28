@@ -7,10 +7,13 @@ import numpy as np
 import pandas as pd
 
 from .config import N_CONFIGS, RESULTS, SEEDS, TARGETS, TUNE_SEEDS
-from .models import Net, configs, fit_lgbm, naive, sample_lgbm, sample_net
+from .models import Net, Trees, configs, naive, sample_net, sample_trees
 from .splits import load_test, load_train, load_tune, spike_threshold
 
 WORKERS = 4
+# Nets are the main comparison. Trees repeat it with a different kind of model.
+KINDS = ["separate", "joint", "trees_separate", "trees_joint"]
+FAMILIES = {"nets": ("joint", "separate"), "trees": ("trees_joint", "trees_separate")}
 
 
 def pool():
@@ -21,11 +24,9 @@ def pool():
 def tune_one(job):
     kind, targets, i, cfg = job
     (X, Y), (Xv, Yv) = load_train(), load_tune()
-    if kind == "lgbm":
-        t = targets[0]
-        m = fit_lgbm(cfg, X, Y[t], Xv, Yv[t])
-        return dict(kind=kind, targets=targets, i=i, cfg=cfg, length=int(m.best_iteration_),
-                    score=float((Yv[t] - m.predict(Xv)).abs().mean() / Y[t].std()))
+    if kind.startswith("trees"):
+        m = Trees(cfg, targets, seed=0).fit(X, Y, Xv, Yv)
+        return dict(kind=kind, targets=targets, i=i, cfg=cfg, length=int(m.model.best_iteration) + 1, score=m.score(Xv, Yv))
     # Average the learning curve over seeds, then take its lowest point: one lucky seed cannot win.
     curves = [Net(cfg, targets, s).fit(X, Y, Xv, Yv).curve for s in TUNE_SEEDS]
     mean = np.mean([c[:min(map(len, curves))] for c in curves], axis=0)
@@ -33,18 +34,27 @@ def tune_one(job):
 
 
 def tune():
-    nets, trees = configs(sample_net, N_CONFIGS), configs(sample_lgbm, N_CONFIGS)
-    jobs = [("lgbm", [t], i, c) for t in TARGETS for i, c in enumerate(trees)]
-    jobs += [("separate", [t], i, c) for t in TARGETS for i, c in enumerate(nets)]
-    jobs += [("joint", TARGETS, i, c) for i, c in enumerate(nets)]
+    """Every kind of model tries the same number of settings. Kinds already tuned are kept."""
+    path = RESULTS / "tuning.json"
+    runs = json.loads(path.read_text())["runs"] if path.exists() else []
+    runs = [r for r in runs if r["kind"] in KINDS]
+    done = {r["kind"] for r in runs}
+    jobs = []
+    for kind in KINDS:
+        if kind not in done:
+            cfgs = configs(sample_trees if kind.startswith("trees") else sample_net, N_CONFIGS)
+            groups = [TARGETS] if kind.endswith("joint") else [[t] for t in TARGETS]
+            jobs += [(kind, g, i, c) for g in groups for i, c in enumerate(cfgs)]
+    if not jobs:
+        return
     with pool() as ex:
-        runs = list(ex.map(tune_one, jobs))
+        runs += list(ex.map(tune_one, jobs))
     best = {}
     for r in runs:
         key = f"{r['kind']}:{'+'.join(r['targets'])}"
         if key not in best or r["score"] < best[key]["score"]:
             best[key] = r
-    (RESULTS / "tuning.json").write_text(json.dumps({"best": best, "runs": runs}, indent=1))
+    path.write_text(json.dumps({"best": best, "runs": runs}, indent=1))
     for k, r in best.items():
         print(f"{k:28s} score {r['score']:.4f}  length {r['length']:4d}  {r['cfg']}")
 
@@ -57,8 +67,8 @@ def fit_and_predict(job):
     if stage == "test":
         X, Y = pd.concat([X, Xv]), pd.concat([Y, Yv])
         Xv, _ = load_test()  # inputs only; the answers are not used here
-    if kind == "lgbm":
-        return fit_lgbm(cfg, X, Y[targets[0]], rounds=length, seed=seed).predict(Xv)[:, None]
+    if kind.startswith("trees"):
+        return Trees(cfg, targets, seed).fit(X, Y, rounds=length).predict(Xv)
     return Net(cfg, targets, seed).fit(X, Y, epochs=length).predict(Xv)
 
 
@@ -98,7 +108,7 @@ def bootstrap(joint, separate, n=5000, seed=0):
 def score(df, threshold):
     """MAE per model, target and slice. Rows are used only if every model has a value."""
     out = {"threshold": threshold, "mae": [], "joint_minus_separate": []}
-    models = ["naive_day", "naive_week", "lgbm", "separate", "joint"]
+    models = ["naive_day", "naive_week", *KINDS]
     for t in TARGETS:
         d = df[[c for c in df if c.split("|")[1] == t]].dropna()
         spike = df["actual|price"].reindex(d.index) > threshold
@@ -109,11 +119,13 @@ def score(df, threshold):
                 out["mae"].append(dict(target=t, slice=name, model=m, mean=float(np.mean(v)),
                                        seed_sd=float(np.std(v, ddof=1)) if len(v) > 1 else None, seeds=v,
                                        rows=len(rows), days=int(rows.index.floor("D").nunique())))
-            joint, sep = (err.filter(regex=rf"^{m}\|") for m in ("joint", "separate"))
-            lo, hi = bootstrap(joint, sep)
-            out["joint_minus_separate"].append(dict(target=t, slice=name, diff=float(joint.to_numpy().mean() - sep.to_numpy().mean()),
-                                                    lo=lo, hi=hi, seeds_joint_better=int(sum(
-                                                        a < b for a, b in zip(seeds["joint"], seeds["separate"])))))
+            for family, (j, p) in FAMILIES.items():
+                joint, sep = (err.filter(regex=rf"^{m}\|") for m in (j, p))
+                lo, hi = bootstrap(joint, sep)
+                out["joint_minus_separate"].append(dict(
+                    target=t, slice=name, family=family, lo=lo, hi=hi,
+                    diff=float(joint.to_numpy().mean() - sep.to_numpy().mean()),
+                    seeds_joint_better=int(sum(a < b for a, b in zip(seeds[j], seeds[p])))))
     return out
 
 

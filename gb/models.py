@@ -1,7 +1,7 @@
 """The models. All of them see exactly the same inputs."""
-import lightgbm as lgb
 import numpy as np
 import torch
+import xgboost as xgb
 from torch import nn
 
 torch.set_num_threads(1)  # run.py trains several models side by side instead
@@ -12,22 +12,39 @@ def naive(X, target, days):
     return X[f"x_{target}_lag{days}d"].to_numpy()
 
 
-# ---------- LightGBM: one model per target ----------
-def sample_lgbm(rng):
-    return dict(num_leaves=int(rng.choice([15, 31, 63, 127])), learning_rate=float(rng.choice([0.02, 0.05, 0.1])),
-                min_child_samples=int(rng.choice([20, 50, 100, 200])), colsample_bytree=float(rng.choice([0.5, 0.7, 1.0])),
-                subsample=float(rng.choice([0.6, 0.8, 1.0])), reg_lambda=float(rng.choice([0, 1, 10])))
+# ---------- XGBoost: one model per target, or one model for all targets ----------
+def sample_trees(rng):
+    return dict(max_depth=int(rng.choice([3, 5, 7])), learning_rate=float(rng.choice([0.03, 0.05, 0.1])),
+                min_child_weight=int(rng.choice([1, 20, 100])), subsample=float(rng.choice([0.7, 1.0])))
 
 
-def fit_lgbm(cfg, X, y, X_stop=None, y_stop=None, rounds=2000, seed=0):
-    ok = y.notna()
-    m = lgb.LGBMRegressor(objective="l1", n_estimators=rounds, subsample_freq=1, random_state=seed,
-                          n_jobs=1, verbose=-1, **cfg)
-    if X_stop is None:
-        return m.fit(X[ok], y[ok])
-    ok2 = y_stop.notna()
-    return m.fit(X[ok], y[ok], eval_X=X_stop[ok2], eval_y=y_stop[ok2], eval_metric="l1",
-                 callbacks=[lgb.early_stopping(50, verbose=False)])
+class Trees:
+    """Boosted trees. With several targets, every tree predicts all of them at once."""
+
+    def __init__(self, cfg, targets, seed):
+        self.cfg, self.targets, self.seed = cfg, list(targets), seed
+
+    def _known(self, X, Y):
+        Y = (Y[self.targets] - self.y_mean) / self.y_std
+        ok = Y.notna().all(axis=1)
+        return X[ok], Y[ok]
+
+    def fit(self, X, Y, X_stop=None, Y_stop=None, rounds=1500):
+        self.y_mean, self.y_std = Y[self.targets].mean(), Y[self.targets].std()
+        stop = X_stop is not None
+        self.model = xgb.XGBRegressor(
+            objective="reg:absoluteerror", eval_metric="mae", n_estimators=rounds, n_jobs=1, random_state=self.seed,
+            multi_strategy="multi_output_tree" if len(self.targets) > 1 else "one_output_per_tree",
+            early_stopping_rounds=50 if stop else None, **self.cfg)
+        self.model.fit(*self._known(X, Y), eval_set=[self._known(X_stop, Y_stop)] if stop else None, verbose=False)
+        return self
+
+    def predict(self, X):
+        p = self.model.predict(X).reshape(len(X), -1)
+        return p * self.y_std.to_numpy() + self.y_mean.to_numpy()
+
+    def score(self, X, Y):
+        return float(((Y[self.targets] - self.predict(X)).abs().mean() / self.y_std).mean())
 
 
 # ---------- Neural net: one trunk, then one output per target ----------

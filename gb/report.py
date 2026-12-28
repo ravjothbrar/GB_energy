@@ -64,7 +64,7 @@ def dashboard():
                   ["Inputs", str(data.filter(regex="^x_").shape[1])]],
         "method": [
             "Each midnight (UTC), every model forecasts price, demand and wind for the next 48 half-hours.",
-            "Models see only past values and official forecasts already published by midnight.",
+            "Models see only past values and " + ("weather and " if wx else "") + "grid forecasts made before midnight.",
             f"Both kinds of net use the same design, inputs, settings search and seeds. These scores come from nets fitted on the {fit} period.",
         ],
         "limits": [
@@ -75,7 +75,7 @@ def dashboard():
             ["Equal search is not identical freedom", "Separate nets choose their best settings per target. The joint net must choose one setting for all three, and is one network where the separate approach has three."],
             ["Wind means metered wind farms", "Small wind farms connected to local networks are not included."],
             ["Not a trading result", "By midnight much of the next day has already been traded. The price is an index of short-term trades, not the day-ahead auction."],
-            ["Price publication time is assumed", "The price feed has no publish time, so I assume each day’s last prices are known shortly after midnight."],
+            ["Some publication times are assumed", "The price feed has no publish time, so I assume each day’s last prices are known shortly after midnight."],
         ],
         "credit": "Data: Elexon Insights (contains BMRS data © Elexon Limited)" + (", Open-Meteo.com (CC BY 4.0)" if wx else "") + ".",
     }

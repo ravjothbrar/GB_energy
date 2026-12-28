@@ -1,8 +1,10 @@
 """Download raw data. Each response is saved once in data/raw and never re-fetched."""
 import gzip
 import json
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -61,6 +63,19 @@ def weather_available():
     return all((RAW / f"weather/{n}.json.gz").exists() for n, _, _ in PLACES)
 
 
+def import_weather(file):
+    """Use a file downloaded by hand from Open-Meteo (one request covering all PLACES, in order)."""
+    places = json.loads(Path(file).read_text())
+    assert len(places) == len(PLACES), "expected one block per place"
+    for (name, lat, lon), block in zip(PLACES, places):
+        assert abs(block["latitude"] - lat) < 0.2 and abs(block["longitude"] - lon) < 0.2, f"wrong place: {name}"
+        assert set(WEATHER) <= set(block["hourly"]), f"missing variables: {name}"
+        path = RAW / f"weather/{name}.json.gz"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(gzip.compress(json.dumps(block).encode()))
+    print(f"Imported weather for {len(PLACES)} places")
+
+
 def main():
     jobs = list(elexon_jobs())
     with ThreadPoolExecutor(4) as ex:
@@ -77,4 +92,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # python -m gb.download [--weather file.json]
+    import_weather(sys.argv[2]) if sys.argv[1:2] == ["--weather"] else main()

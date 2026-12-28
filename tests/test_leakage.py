@@ -39,6 +39,12 @@ def test_late_forecasts_are_dropped():
     assert len(dataset.published_in_time(df, pd.Series([T0] * 3))) == 2
 
 
+def test_weather_was_forecast_two_days_before():
+    """48 hours ahead is always before the midnight issue time, even for 23:30."""
+    from gb.download import WEATHER
+    assert WEATHER and all(v.endswith("_previous_day2") for v in WEATHER)
+
+
 def test_periods_are_in_order_and_do_not_overlap():
     assert config.TRAIN[0] < config.TRAIN[1] < config.TUNE[0] < config.TUNE[1] < config.TEST[0] < config.TEST[1]
 

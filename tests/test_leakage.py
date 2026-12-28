@@ -1,0 +1,95 @@
+"""Checks that no model can see the future."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from gb import config, dataset, models, splits
+from gb.experiment import score
+
+T0, HALF = pd.Timestamp("2025-03-10", tz="UTC"), pd.Timedelta(minutes=30)
+
+
+def fake_inputs(change_from=None):
+    """Made-up numbers, used only to test the code."""
+    hist = pd.date_range("2025-02-20", "2025-03-14 23:30", freq="30min", tz="UTC")
+    rng = np.random.default_rng(0)
+    out = pd.DataFrame(rng.normal(size=(len(hist), 4)), hist, ["price", "demand", "wind", "solar"])
+    if change_from is not None:
+        out.loc[out.index >= change_from] += 1000
+    grid = hist[hist >= "2025-03-05"]
+    fc = pd.DataFrame(1.0, grid, ["fc_demand", "fc_demand_ts", "fc_wind", "fc_solar"])
+    return dataset.add_inputs(out, fc)
+
+
+def test_changing_the_future_does_not_change_inputs():
+    a, b = fake_inputs(), fake_inputs(change_from=T0)
+    day = slice(T0, T0 + 47 * HALF)
+    pd.testing.assert_frame_equal(a.loc[day], b.loc[day])
+    assert not a.loc[T0 + 48 * HALF:].equals(b.loc[T0 + 48 * HALF:])  # the test can detect a change
+
+
+def test_solar_from_yesterday_is_not_used():
+    y = T0 - pd.Timedelta(days=1)
+    a, b = fake_inputs(), fake_inputs(change_from=y)
+    assert a.loc[T0:T0 + 47 * HALF, "solar_lag2d"].equals(b.loc[T0:T0 + 47 * HALF, "solar_lag2d"])
+
+
+def test_late_forecasts_are_dropped():
+    df = pd.DataFrame({"publishTime": [T0 - HALF, T0, T0 + pd.Timedelta(seconds=1)]})
+    assert len(dataset.published_in_time(df, pd.Series([T0] * 3))) == 2
+
+
+def test_periods_are_in_order_and_do_not_overlap():
+    assert config.TRAIN[0] < config.TRAIN[1] < config.TUNE[0] < config.TUNE[1] < config.TEST[0] < config.TEST[1]
+
+
+def test_scaling_uses_fitted_rows_only():
+    X = pd.DataFrame({"x_a": np.arange(100.0)})
+    Y = pd.DataFrame({"price": np.arange(100.0)})
+    cfg = dict(width=4, layers=1, lr=1e-3, dropout=0, weight_decay=0, batch=50)
+    m = models.Net(cfg, ["price"], 0).fit(X, Y, X + 1e6, Y + 1e6, epochs=1)
+    assert m.x_mean["x_a"] == 49.5 and m.y_mean["price"] == 49.5
+
+
+def test_naive_uses_yesterdays_value():
+    X = pd.DataFrame({"x_price_lag1d": [5.0], "x_price_lag7d": [7.0]})
+    assert models.naive(X, "price", 1)[0] == 5 and models.naive(X, "price", 7)[0] == 7
+
+
+def test_score_arithmetic():
+    idx = pd.date_range("2026-07-01", periods=96, freq="30min", tz="UTC")
+    d = {}
+    for t in config.TARGETS:
+        d[f"actual|{t}"] = np.r_[np.zeros(48), np.full(48, 100.0)]
+        for m, e in dict(naive_day=5, naive_week=6, lgbm=2, separate=3, joint=4).items():
+            d[f"{m}|{t}|0"] = d[f"actual|{t}"] + e
+    s = score(pd.DataFrame(d, idx), threshold=50)
+    r = next(x for x in s["mae"] if (x["target"], x["slice"], x["model"]) == ("price", "price spikes", "joint"))
+    assert r["mean"] == 4 and r["rows"] == 48
+    assert s["joint_minus_separate"][0]["diff"] == pytest.approx(1)
+
+
+needs_data = pytest.mark.skipif(not config.DATASET.exists(), reason="run `python run.py` first")
+
+
+@needs_data
+def test_real_lags_match_real_history():
+    df = pd.read_parquet(config.DATASET)
+    before_test = df[df.index < config.TEST[0]]
+    for t in config.TARGETS:
+        pd.testing.assert_series_equal(before_test[f"x_{t}_lag1d"].iloc[48:], before_test[f"y_{t}"].shift(48).iloc[48:],
+                                       check_names=False, check_freq=False)
+
+
+@needs_data
+def test_no_input_is_a_copy_of_the_answer():
+    X, Y = splits.load_train()
+    for t in config.TARGETS:
+        assert X.corrwith(Y[t]).abs().max() < 0.995
+
+
+@needs_data
+def test_spike_threshold_ignores_later_data():
+    price = splits.load_train()[1].price
+    assert price.index.max() < pd.Timestamp(config.TUNE[0], tz="UTC")
+    assert splits.spike_threshold(price) == price.quantile(config.SPIKE_QUANTILE)

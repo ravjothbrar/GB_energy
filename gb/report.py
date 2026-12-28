@@ -86,7 +86,7 @@ def dashboard():
         d["limits"].insert(0, ["No raw weather data yet", "Open-Meteo refused requests because of its daily limit. The models rely on the official wind, solar and demand forecasts instead."])
     blob = json.dumps(d, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
     html = (ROOT / "dashboard/template.html").read_text().replace("__DATA__", blob)
-    (ROOT / "dashboard/index.html").write_text(html)
+    (ROOT / "docs/index.html").write_text(html)
 
 
 def chart():
@@ -118,7 +118,7 @@ def chart():
 def main():
     dashboard()
     chart()
-    print(f"Wrote dashboard/index.html and results/comparison.png ({stage()} period)")
+    print(f"Wrote docs/index.html and results/comparison.png ({stage()} period)")
 
 
 if __name__ == "__main__":

@@ -36,6 +36,6 @@
 - The price feed has no publish time. I assume prices are known shortly after midnight.
 - This is one small net design, not a foundation model or a trading result.
 
-**Run it** (Python 3.13): `pip install -r requirements.txt && python run.py`, then open `dashboard/index.html`.
+**Run it** (Python 3.13): `pip install -r requirements.txt && python run.py`, then open `docs/index.html`.
 
 Data: contains BMRS data © Elexon Limited; weather by Open-Meteo.com (CC BY 4.0). Independent student project, not affiliated with any energy company.
